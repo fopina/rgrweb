@@ -97,10 +97,17 @@ func runIt() error {
 		tokenEntries[tokenValue[1]] = tokenValue[0]
 	}
 
+	handler := newHandler(*noAuthRequired, tokenEntries, *highDuration)
+	log.Println("Listening on http://" + *bindAddress)
+	return http.ListenAndServe(*bindAddress, handler)
+}
+
+func newHandler(noAuth bool, tokenEntries map[string]string, duration time.Duration) http.Handler {
+	mux := http.NewServeMux()
 	var resetTimer *time.Timer
 
-	http.HandleFunc("/api/open", func(w http.ResponseWriter, r *http.Request) {
-		if *noAuthRequired {
+	mux.HandleFunc("/api/open", func(w http.ResponseWriter, r *http.Request) {
+		if noAuth {
 			log.Printf("open request")
 		} else {
 			if tokenName, ok := tokenEntries[r.Header.Get("X-Token")]; ok {
@@ -115,7 +122,7 @@ func runIt() error {
 		if resetTimer != nil {
 			resetTimer.Stop()
 		}
-		resetTimer = time.NewTimer(*highDuration)
+		resetTimer = time.NewTimer(duration)
 
 		go func() {
 			<-resetTimer.C
@@ -124,8 +131,8 @@ func runIt() error {
 		}()
 	})
 
-	http.HandleFunc("/api/check", func(w http.ResponseWriter, r *http.Request) {
-		if !*noAuthRequired {
+	mux.HandleFunc("/api/check", func(w http.ResponseWriter, r *http.Request) {
+		if !noAuth {
 			if _, ok := tokenEntries[r.Header.Get("X-Token")]; !ok {
 				http.Error(w, "invalid token", http.StatusForbidden)
 				return
@@ -134,9 +141,8 @@ func runIt() error {
 		fmt.Fprintf(w, "%v", gpio.ReadFeedback())
 	})
 
-	http.Handle("/", http.FileServer(assets.Assets))
-	log.Println("Listening on http://" + *bindAddress)
-	return http.ListenAndServe(*bindAddress, nil)
+	mux.Handle("/", http.FileServer(assets.Assets))
+	return mux
 }
 
 func main() {

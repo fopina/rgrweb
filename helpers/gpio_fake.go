@@ -1,13 +1,13 @@
 package helpers
 
-var (
-	fakeStatus bool
-)
+import "sync/atomic"
+
+var fakeStatus atomic.Bool
 
 func ReadFakeFeedback() bool {
-	return fakeStatus
+	return fakeStatus.Load()
 }
 
 func SetFakeTrigger(value bool) {
-	fakeStatus = value
+	fakeStatus.Store(value)
 }
