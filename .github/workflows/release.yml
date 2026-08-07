@@ -11,7 +11,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7.0.0
         with:
-          go-version: 1.18.x
+          go-version: 1.26.x
       - name: Run go:generate
         run: go generate ./...
       - name: Run tests
@@ -30,7 +30,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7.0.0
         with:
-          go-version: 1.18.x
+          go-version: 1.26.x
 
       - name: Run go:generate
         run: go generate ./...

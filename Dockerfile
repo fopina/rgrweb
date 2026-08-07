@@ -1,4 +1,4 @@
-FROM golang:1.18-alpine as builder
+FROM golang:1.26-alpine AS builder
 
 ADD . /go/src/rgrweb
 WORKDIR /go/src/rgrweb
