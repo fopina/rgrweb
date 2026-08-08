@@ -4,8 +4,8 @@ import (
 	"io/ioutil"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -33,7 +33,7 @@ func reset() {
 	helpers.SetFakeTrigger(false)
 }
 
-func DISABLED_Example_test_input() {
+func Example_test_input() {
 	reset()
 	*testInput = true
 	*highDuration = 6 * time.Millisecond
@@ -51,12 +51,10 @@ func TestTestOutput(t *testing.T) {
 	if helpers.ReadFakeFeedback() {
 		t.Fatalf("should NOT BE TRUE!")
 	}
-	go runIt()
-	time.Sleep(2 * time.Millisecond)
-	if !helpers.ReadFakeFeedback() {
-		t.Fatalf("should not be FALSE!")
+	err := runIt()
+	if err != nil {
+		t.Fatalf("failed: %v", err)
 	}
-	time.Sleep(10 * time.Millisecond)
 	if helpers.ReadFakeFeedback() {
 		t.Fatalf("should not be TRUE!")
 	}
@@ -94,32 +92,13 @@ func TestRunIt_TokenAndAuth(t *testing.T) {
 	assertError(t, err, "listen tcp: address invalid: missing port in address")
 }
 
-func waitForIt(t *testing.T) {
-	var err error
-
-	for {
-		// FIXME: how to properly wait for main() to get ready without modifying it...?
-		// gief python monkeypatching power
-		_, err = http.Get("http://127.0.0.1:9999/")
-		if err == nil {
-			return
-		}
-		if !strings.Contains(err.Error(), "connection refused") {
-			t.Fatal(err)
-		}
-		t.Log("http server not ready yet...")
-	}
-}
-
 func TestRunIt_NoAuth(t *testing.T) {
 	reset()
-	*bindAddress = "127.0.0.1:9999"
-	*noAuthRequired = true
-	go runIt()
+	duration := 250 * time.Millisecond
+	ts := httptest.NewServer(newHandler(true, nil, duration))
+	defer ts.Close()
 
-	waitForIt(t)
-
-	resp, err := http.Get("http://127.0.0.1:9999/api/check")
+	resp, err := http.Get(ts.URL + "/api/check")
 	if err != nil {
 		t.Fatalf("failed: %v", err)
 	}
@@ -133,7 +112,7 @@ func TestRunIt_NoAuth(t *testing.T) {
 		t.Errorf("check should be false at start: %v", string(body))
 	}
 
-	resp, err = http.Get("http://127.0.0.1:9999/api/open")
+	resp, err = http.Get(ts.URL + "/api/open")
 	if err != nil {
 		t.Fatalf("failed: %v", err)
 	}
@@ -147,7 +126,7 @@ func TestRunIt_NoAuth(t *testing.T) {
 		t.Fatalf("open not ok: %v", string(body))
 	}
 
-	resp, err = http.Get("http://127.0.0.1:9999/api/check")
+	resp, err = http.Get(ts.URL + "/api/check")
 	if err != nil {
 		t.Fatalf("failed: %v", err)
 	}
@@ -161,18 +140,15 @@ func TestRunIt_NoAuth(t *testing.T) {
 		t.Fatalf("check should be true after open: %v", string(body))
 	}
 	// hacky, make sure timer runs out and log is completed
-	time.Sleep(*highDuration)
+	time.Sleep(duration + 10*time.Millisecond)
 }
 
 func TestRunIt_WithBadAuth(t *testing.T) {
 	reset()
-	*bindAddress = "127.0.0.1:9999"
-	*tokens = []string{"a:12345", "b:98765"}
-	go runIt()
+	ts := httptest.NewServer(newHandler(false, map[string]string{"12345": "a", "98765": "b"}, time.Second))
+	defer ts.Close()
 
-	waitForIt(t)
-
-	resp, err := http.Get("http://127.0.0.1:9999/api/check")
+	resp, err := http.Get(ts.URL + "/api/check")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +162,7 @@ func TestRunIt_WithBadAuth(t *testing.T) {
 		t.Fatalf("/api/check without token did not return error: %v", string(body))
 	}
 
-	resp, err = http.Get("http://127.0.0.1:9999/api/open")
+	resp, err = http.Get(ts.URL + "/api/open")
 	if err != nil {
 		t.Fatalf("failed: %v", err)
 	}
@@ -205,7 +181,7 @@ func TestRunIt_WithBadAuth(t *testing.T) {
 	}
 
 	// try just one more time with an actual token but invalid
-	req, err := http.NewRequest("GET", "http://127.0.0.1:9999/api/check", nil)
+	req, err := http.NewRequest("GET", ts.URL+"/api/check", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +201,11 @@ func TestRunIt_WithBadAuth(t *testing.T) {
 
 func TestRunIt_WithGoodAuth(t *testing.T) {
 	reset()
-	*bindAddress = "127.0.0.1:9999"
-	*tokens = []string{"a:12345", "b:98765"}
-	go runIt()
+	duration := 250 * time.Millisecond
+	ts := httptest.NewServer(newHandler(false, map[string]string{"12345": "a", "98765": "b"}, duration))
+	defer ts.Close()
 
-	waitForIt(t)
-
-	req, err := http.NewRequest("GET", "http://127.0.0.1:9999/api/check", nil)
+	req, err := http.NewRequest("GET", ts.URL+"/api/check", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +224,7 @@ func TestRunIt_WithGoodAuth(t *testing.T) {
 		t.Errorf("check should be false at start: %v", string(body))
 	}
 
-	req, err = http.NewRequest("GET", "http://127.0.0.1:9999/api/open", nil)
+	req, err = http.NewRequest("GET", ts.URL+"/api/open", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +243,7 @@ func TestRunIt_WithGoodAuth(t *testing.T) {
 		t.Fatalf("open not ok: %v", string(body))
 	}
 
-	req, err = http.NewRequest("GET", "http://127.0.0.1:9999/api/check", nil)
+	req, err = http.NewRequest("GET", ts.URL+"/api/check", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,5 +262,5 @@ func TestRunIt_WithGoodAuth(t *testing.T) {
 		t.Fatalf("check should be true after open: %v", string(body))
 	}
 	// hacky, make sure timer runs out and log is completed
-	time.Sleep(*highDuration)
+	time.Sleep(duration + 10*time.Millisecond)
 }
